@@ -382,18 +382,19 @@ def _override(index, etf, p: IndexPayload, ratio_known, price, market_open, trad
     """basis = the typed price minus the latest index value; live when Alpaca keys and an open market allow it."""
     o = {"price": price, "index_value": p.price, "index_source": "cboe_delayed", "index_time": iso_z(p.index_time),
          "delayed": True, "basis": None, "at": None,
-         "label": f"Cboe {index}, about 15 min delayed: your basis also holds any move since then"}
+         "label": f"Cboe {index} at the close ({p.price:.2f}): your basis also holds any move since then"}
     if demo:
-        o.update(index_source="demo", delayed=False, label="Synthetic fixture")
+        o.update(index_source="demo", delayed=False, label=f"Synthetic fixture ({p.price:.2f})")
     elif not market_open:
-        o["label"] = f"Cboe {index} at the close: your basis also holds any move since the close"
+        o["label"] = f"Cboe {index} at the close ({p.price:.2f}): your basis also holds any move since the close"
     elif trade_at is not None and latest_trade is not None:
         try:
             ratio = ratio_known if ratio_known is not None else etf_ratio(etf, p, trade_at)["value"]
             last = latest_trade(etf)
-            o.update(index_value=round(last.price * ratio, 4), index_source="live_etf_ratio",
+            live_val = round(last.price * ratio, 4)
+            o.update(index_value=live_val, index_source="live_etf_ratio",
                      index_time=iso_z(last.ts), delayed=False,
-                     label=f"Live {index} estimate: last {etf} trade times the {index}/{etf} ratio")
+                     label=f"Live {index} estimate ({live_val:.2f}): last {etf} trade times the {index}/{etf} ratio")
         except SourceError as e:
             o["label"] += f" (live estimate unavailable: {e})"
     o["basis"] = round(price - o["index_value"], 4)

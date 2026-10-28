@@ -560,8 +560,8 @@ export default function LiveMap({ initialTicker, onTicker }: { initialTicker: st
         <div className="grid-main">
           {chartPanel}
           <div className="side">
-            {futOn && <FuturesPanel ticker={ticker} f={futData} error={futQ.error} loading={futQ.loading} ov={ov} onOverride={setOverride} />}
             <LevelsPanel m={m} levels={levels} frozen={showFrozen} layout="grid" onExplain={() => setDrawer(true)} fut={conv} />
+            {futOn && <FuturesPanel ticker={ticker} f={futData} error={futQ.error} loading={futQ.loading} ov={ov} onOverride={setOverride} />}
             <ExpiryPanel m={m} exps={expList} />
             {m && m.warnings.length > 0 && (
               <Panel title="Notes">
