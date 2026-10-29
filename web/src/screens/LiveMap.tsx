@@ -11,6 +11,7 @@ import { FUTURES_TICKERS, convOf, futPx, toFut, type FutConv, type StoredOverrid
 import { useAsync, useNow } from "../lib/hooks";
 
 const REFRESH_S = 60;
+const CHANGE_HISTORY_MAX = 6;
 const RANGES = [2, 5, 10] as const;
 const CURVE_NOTE = "Recalculates the selected chain at each price, holding IV, open interest and time fixed.";
 const UNSIGNED_NOTE = "Direction is not modeled in this view.";
@@ -145,6 +146,14 @@ export default function LiveMap({ initialTicker, onTicker }: { initialTicker: st
     writePriceView(v);
   };
   const [overrides, setOverrides] = useState<Record<string, StoredOverride>>({});
+  const [changeThreshold, setChangeThreshold] = useState(0.5);
+  const [levelChanges, setLevelChanges] = useState<{ id: string; text: string; at: string; direction: "up" | "down" }[]>([]);
+  const changeTracker = useRef<{
+    scope: string;
+    asOf: string;
+    baseline: Record<string, number | null>;
+    candidates: Record<string, { value: number; direction: "up" | "down"; count: number }>;
+  } | null>(null);
 
   const tickers = useAsync(() => api.tickers(), []);
   const pinned = tickers.data?.pinned ?? ["SPY", "QQQ", "SPX", "NDX"];
@@ -188,6 +197,61 @@ export default function LiveMap({ initialTicker, onTicker }: { initialTicker: st
   }, [elapsed, paused, fetchedAt, map.loading]);
 
   const m = map.data && map.data.ticker === ticker ? map.data : null;
+  const mapMatchesSelection = !!m && m.signed === signedMode && [...m.by_expiry.map((row) => row.expiry)].sort().join(",") === selKey;
+
+  // Compare stable wall and gamma-flip levels across refreshes. A move must exceed the selected spot-relative
+  // threshold and persist for two refreshes before it is reported.
+  useEffect(() => {
+    if (!m || !mapMatchesSelection) return;
+    const scope = `${ticker}|${selKey}|${signedMode}`;
+    const values: Record<string, number | null> = {
+      "Call wall": m.levels.call_wall,
+      "Put wall": m.levels.put_wall,
+      "Gamma flip": m.signed ? m.levels.nearest_zero_gamma : null,
+    };
+    if (changeTracker.current?.scope !== scope) {
+      changeTracker.current = { scope, asOf: m.as_of, baseline: values, candidates: {} };
+      setLevelChanges([]);
+      return;
+    }
+    const tracker = changeTracker.current;
+    if (tracker.asOf === m.as_of) return;
+    tracker.asOf = m.as_of;
+    const nextCandidates = { ...tracker.candidates };
+    const emitted: { id: string; text: string; at: string; direction: "up" | "down" }[] = [];
+    for (const [label, value] of Object.entries(values)) {
+      const base = tracker.baseline[label];
+      if (value === null || base === null || base === undefined || m.spot.price <= 0) {
+        delete nextCandidates[label];
+        continue;
+      }
+      const delta = value - base;
+      const minMove = m.spot.price * (changeThreshold / 100);
+      if (Math.abs(delta) < minMove) {
+        delete nextCandidates[label];
+        continue;
+      }
+      const direction = delta > 0 ? "up" : "down";
+      const previous = nextCandidates[label];
+      const candidate: { value: number; direction: "up" | "down"; count: number } = previous && previous.direction === direction
+        ? { value, direction, count: previous.count + 1 }
+        : { value, direction, count: 1 };
+      if (candidate.count >= 2) {
+        emitted.push({
+          id: `${m.as_of}-${label}`,
+          text: `${label} moved ${direction} from ${strike(base)} to ${strike(value)}`,
+          at: m.as_of,
+          direction,
+        });
+        tracker.baseline[label] = value;
+        delete nextCandidates[label];
+      } else {
+        nextCandidates[label] = candidate;
+      }
+    }
+    tracker.candidates = nextCandidates;
+    if (emitted.length) setLevelChanges((current) => [...emitted.reverse(), ...current].slice(0, CHANGE_HISTORY_MAX));
+  }, [m, mapMatchesSelection, ticker, selKey, signedMode, changeThreshold]);
 
   // Futures view: a display transform. The map stays in index or ETF units; /api/futures returns the basis (and the
   // ETF ratio) and every shown level is round_to_tick(level * ratio + basis). Fetched again with each map refresh.
@@ -560,6 +624,7 @@ export default function LiveMap({ initialTicker, onTicker }: { initialTicker: st
         <div className="grid-main">
           {chartPanel}
           <div className="side">
+            <OptionsChangesPanel changes={levelChanges} threshold={changeThreshold} onThreshold={setChangeThreshold} />
             <LevelsPanel m={m} levels={levels} frozen={showFrozen} layout="grid" onExplain={() => setDrawer(true)} fut={conv} />
             {futOn && <FuturesPanel ticker={ticker} f={futData} error={futQ.error} loading={futQ.loading} ov={ov} onOverride={setOverride} />}
             <ExpiryPanel m={m} exps={expList} />
@@ -738,6 +803,53 @@ function Ref10() {
     <span className="ref10" title="Captured at 10:00 ET, not the current chain">
       10:00
     </span>
+  );
+}
+
+function OptionsChangesPanel({
+  changes,
+  threshold,
+  onThreshold,
+}: {
+  changes: { id: string; text: string; at: string; direction: "up" | "down" }[];
+  threshold: number;
+  onThreshold: (value: number) => void;
+}) {
+  return (
+    <Panel
+      title="Options changes"
+      right={<span title="A move must persist across two refreshes to be listed">2 refreshes</span>}
+    >
+      <div className="level-change-settings">
+        <span>Minimum move</span>
+        <div className="level-change-threshold" role="group" aria-label="Minimum level move">
+          {[0.25, 0.5, 1].map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={`chip ${threshold === value ? "on" : ""}`}
+              aria-pressed={threshold === value}
+              onClick={() => onThreshold(value)}
+            >
+              {value}%
+            </button>
+          ))}
+        </div>
+      </div>
+      {changes.length ? (
+        <ul className="level-changes" aria-live="polite">
+          {changes.map((change) => (
+            <li key={change.id}>
+              <span className={`level-change-arrow ${change.direction}`} aria-hidden>{change.direction === "up" ? "↑" : "↓"}</span>
+              <span className="level-change-text">{change.text}</span>
+              <time title={new Date(change.at).toLocaleString()}>{nyTime(change.at, true)}</time>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="level-changes-empty">No significant level changes yet.</p>
+      )}
+    </Panel>
   );
 }
 
