@@ -1707,8 +1707,25 @@ button.cell {
   color: var(--text);
   font-weight: 600;
 }
+/* Present strip: one row of --n tiles; two balanced rows below 1400px, two per row on phones. Flex so a short
+   last row fills the width (no empty cells). */
+.kpis.strip {
+  display: flex;
+  flex-wrap: wrap;
+}
 .kpis.strip .kpi {
+  flex: 1 1 calc(100% / var(--n, 6) - 1px);
   padding: 12px 16px 14px;
+}
+@media (max-width: 1400px) {
+  .kpis.strip .kpi {
+    flex-basis: calc(100% / var(--half, 3) - 1px);
+  }
+}
+@media (max-width: 760px) {
+  .kpis.strip .kpi {
+    flex-basis: calc(50% - 1px);
+  }
 }
 
 /* captions under charts */
@@ -2329,4 +2346,62 @@ button.cell {
 }
 .drawer .mag-table {
   margin-top: 4px;
+}
+
+/* ---------- Vol drift card (DEX is a Levels now tile and uses the .kpi styles) ---------- */
+.vd-panel .muted {
+  color: var(--muted);
+}
+.vd-panel .panel-h > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vd-body {
+  display: grid;
+  gap: 6px;
+}
+.vd-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.vd-word {
+  font: 600 20px/1.1 var(--display);
+  color: var(--text);
+}
+.vd-word.rising {
+  color: var(--amber);
+}
+.vd-word.none {
+  font-size: 14px;
+  color: var(--muted);
+}
+.vd-chg {
+  font: 600 13px/1 var(--mono);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.vd-row {
+  font: 400 12.5px/1.4 var(--body);
+  color: var(--text-2);
+}
+.vd-row b {
+  font: 600 13px/1 var(--mono);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.vd-sub,
+.vd-na {
+  font: 400 11.5px/1.4 var(--body);
+  color: var(--muted);
+  margin: 0;
+}
+.vd-pair {
+  margin: 2px 0 0;
+  padding: 7px 9px;
+  border-left: 2px solid var(--line-2);
+  font: 400 12px/1.45 var(--body);
+  color: var(--text-2);
 }

@@ -87,6 +87,9 @@ caches or screenshots with your account details.
   usable open interest and IV, and how many contracts were left out and why.
 - **Futures view**: the same levels as /ES or /MNQ equivalents for SPX, NDX, SPY and QQQ, with the
   basis estimated from the option chain. See [Futures view](#futures-view).
+- **Vol drift and DEX**: whether at-the-money implied volatility is rising or falling since the session
+  began, and the size of call and put delta exposure from open interest. Context only, labeled
+  untested. See [Vol drift and DEX](#vol-drift-and-dex).
 - **Present mode** (key P): a larger layout for screen recording.
 
 ## Screenshots
@@ -127,6 +130,17 @@ python -m venv .venv
 cp .env.example .env                                     # then add your Alpaca keys
 cd web && npm ci && npm run build && cd ..
 .venv/bin/python -m uvicorn gexlab.api:app --host 127.0.0.1 --port 8240
+```
+
+**Install with an AI coding assistant:** if you use one (Claude Code, Codex, Cursor or similar), open it
+in an empty folder and paste this prompt:
+
+```text
+Install Edge GEX Lab on this computer from github.com/simonro/Edge-GEX-Lab. Follow the README Quick start
+exactly. First check that Python 3.11+ and Node.js LTS are installed, and if one is missing, tell me
+instead of installing it. Then run the setup, start the app and confirm http://127.0.0.1:8240 opens.
+Do not add any API keys. Show me where the .env file is so I can paste my own Alpaca keys.
+SPX works without keys.
 ```
 
 Every install starts empty: no saved maps and no history. Open the page, pick a ticker, and the map
@@ -171,8 +185,16 @@ Privacy above), linking to its release notes.
   date is inferred from the payload time and labeled. If Cboe is unavailable the map falls back to
   Alpaca open interest and says so.
 - **Feeds.** Alpaca OPRA (paid) gives live quotes and the IV is solved from the mid; Alpaca's free
-  indicative feed gives a modified quote with its own IV. SPX and NDX come from Cboe, about 15 minutes
-  delayed. The map labels which one you are looking at.
+  indicative feed gives a modified quote with its own IV. Alpaca computes no IV for contracts that expire
+  today, so on the free feed the app solves those from the indicative mid the same way it does on OPRA.
+  Checked side by side against OPRA on SPY and QQQ through a session, the walls matched and the flip
+  stayed within 0.25% of spot, but net GEX for today's expiry was off by as much as half. Trust the
+  levels on the free feed more than the bar sizes. SPX and NDX come from Cboe, about 15 minutes delayed. The map labels which one you are looking at.
+- **SPX and NDX before about 09:45 ET.** Cboe's delayed file still carries the prior session's index
+  close until its first live value arrives. The map labels spot "prior close" with Cboe's own time, the
+  gamma sign and distances say they are measured at that close, guidance shows no setups, and the
+  Futures view waits for live data before estimating a basis. The walls and the gamma flip come from
+  open interest by strike, so they still show.
 - **Valuation clock.** Time to expiry is measured from the quote time, and from the session close when
   the market is shut, so a weekend map is not distorted.
 
@@ -202,6 +224,27 @@ estimate, not a futures quote.
   for SPX and NDX.
 
 Works in demo mode on synthetic data, labeled as such. Not financial advice.
+
+## Vol drift and DEX
+
+Two context readings on the Live Map. Neither changes the GEX math, the levels or the guidance, and
+neither is tested: both carry an **Untested** chip.
+
+- **Vol drift** answers one question: is at-the-money implied volatility rising or falling today? It
+  reads the ATM IV of one expiry (the IVs of the two strikes around spot, interpolated to spot) and
+  compares it with the session's first reading after the open. The expiry is the nearest one with at
+  least 3 full trading days left, fixed for the whole session and never 0DTE, so the reference and the
+  current value measure the same contracts. The change counts as flat while it is smaller than
+  max(0.5 vol points, 5% of the reference IV); beyond that it reads rising or falling. The card pairs it
+  with the gamma regime as the conditions where moves tend to get bigger (rising IV in negative gamma)
+  or stay smaller (falling IV in positive gamma). A ticker that lists only Friday expiries can read
+  unavailable late in the week, when no expiry in the 7 day window has 3 full sessions left.
+- **DEX** is delta exposure: delta x open interest x 100 x spot, summed per side. Net DEX is call delta
+  exposure minus put delta exposure, so it reads positive when calls are larger and negative when puts
+  are, with each side's size shown unsigned. Open interest is the previous session's, so DEX sizes
+  yesterday's positioning at today's price and IV. It is not a live flow scoreboard.
+
+Not financial advice.
 
 ## Contributing
 
